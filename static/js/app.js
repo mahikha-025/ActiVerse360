@@ -1,344 +1,113 @@
 (() => {
   "use strict";
 
-  const data = JSON.parse(localStorage.getItem("activerse360-data")) || window.ActiVerseData;
+  const STORAGE_KEY = "activerse360-data-v2";
+  const seed = window.ActiVerseData;
+  const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+  const data = stored ? { ...seed, ...stored } : seed;
+
   const root = document.getElementById("app");
-  const roleConfig = {
-    admin: { label: "Admin", route: "/admin" },
-    coordinator: { label: "Coordinator", route: "/coordinator" },
-    student: { label: "Student", route: "/student" },
-    faculty: {
-      label: "Faculty",
-      route: "/faculty",
-      subtypes: {
-        normal: { label: "Faculty", participationTitle: "Participation Status", canDecide: false },
-        advisor: { label: "Class Advisor", participationTitle: "My Class Participation", canDecide: true },
-        hod: { label: "HOD", participationTitle: "Department Participation", canDecide: true }
-      }
-    }
-  };
   const page = document.body.dataset.page;
-  const params = new URLSearchParams(window.location.search);
-  const facultyType = ["normal", "advisor", "hod"].includes(params.get("type")) ? params.get("type") : "normal";
+  const params = new URLSearchParams(location.search);
+  const facultyParam = params.get("type") || "normal";
+
   const state = {
-    role: page,
-    facultyType,
-    adminTab: "College Events",
-    coordinatorTab: "College Events",
-    facultyTab: "College Events",
+    tab: "College Events",
     collegeView: "Open",
     clubView: "Open",
-    coordinatorClubView: "Open",
+    posterIndex: 0,
     adminClub: null,
     coordinatorClub: null,
     coordinatorEvent: null,
-    studentView: "College Events",
     studentClub: null,
     studentEvent: null,
     facultyClub: null,
     facultyEvent: null,
     facultyFilter: "All",
     facultyClass: "All",
-    posterIndex: 0,
-    openMenu: "",
+    openMenu: null,
     modal: null
   };
 
-  const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-  })[char]);
-  const fmtDate = (date) => date ? new Date(`${date}T00:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "—";
-  const isChallengeOpen = (challenge) => challenge.open !== false && (!challenge.lastDate || challenge.lastDate >= new Date().toISOString().slice(0, 10));
+  const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
+  const fmtDate = (value) => value ? new Date(`${value}T00:00:00`).toLocaleDateString(undefined, {
+    month: "short", day: "numeric", year: "numeric"
+  }) : "—";
+  const save = () => {
+    // Future Flask API / MySQL call: persist the complete app state.
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  };
   const findClub = (name) => data.clubs.find((club) => club.name === name);
-  const findEvent = (club, name) => club && club.events.find((event) => event.name === name);
-  const isCoordinator = () => state.role === "coordinator";
-  const isStudent = () => state.role === "student";
-  const isFaculty = () => state.role === "faculty";
-  const isAdmin = () => state.role === "admin";
-  const facultyConfig = roleConfig.faculty.subtypes[state.facultyType];
-  const ownClass = state.facultyType === "advisor" ? "III CSDA" : "";
-  const ownDepartment = state.facultyType === "hod" ? "CSDA" : "";
-  const roleLabel = isFaculty() ? facultyConfig.label : (roleConfig[state.role] ? roleConfig[state.role].label : "");
-  const registrationKey = (r) => [r.studentName, r.className, r.club, r.event, r.challenge].join("|");
-  const userRegistrationKey = (name, className, club, event, challenge) => [name, className, club, event, challenge].join("|");
+  const findEvent = (club, name) => club?.events.find((event) => event.name === name);
+  const challengeOpen = (challenge) => challenge.open !== false &&
+    (!challenge.lastDate || challenge.lastDate >= new Date().toISOString().slice(0, 10));
+  const roleLabel = page === "admin" ? "Admin" :
+    page === "coordinator" ? "Coordinator" :
+    page === "student" ? "Student" :
+    page === "faculty" ? ({ advisor: "Class Advisor", hod: "HOD", normal: "Faculty" }[facultyParam] || "Faculty") : "";
 
-  function renderHeader() {
-    return `<header class="topbar"><a class="brand" href="/">Acti<span>Verse360</span></a><div class="profile"><span>${esc(roleLabel)}</span><div class="avatar">${esc(roleLabel.slice(0, 1))}</div></div></header>`;
+  function header() {
+    return `<header class="topbar">
+      <a class="brand" href="/">Acti<span>Verse360</span></a>
+      <div class="profile"><span>${esc(roleLabel)}</span><div class="avatar">${esc(roleLabel.charAt(0).toUpperCase())}</div></div>
+    </header>`;
   }
 
-  function renderLogin() {
-    root.innerHTML = `<div class="login-shell">
-      <div class="login-brand"><span class="brand">Acti<span>Verse360</span></span></div>
-      <form class="login-card" id="login-form">
-        <h1>Welcome back</h1><p class="subheading">Smart Campus Club &amp; Event Management</p>
-        <div class="form-field"><label for="login-role">I am signing in as</label><select id="login-role" name="role">
-          <option value="admin">Admin</option><option value="coordinator">Coordinator</option><option value="faculty">Faculty</option><option value="student">Student</option>
-        </select></div>
-        <div class="form-field hidden" id="faculty-type-field"><label for="faculty-type">Faculty view</label><select id="faculty-type" name="type">
-          <option value="normal">Normal</option><option value="advisor">Class Advisor</option><option value="hod">HOD</option>
-        </select></div>
-        <div class="form-field"><label for="login-email">Email address</label><input id="login-email" name="email" type="email" placeholder="you@campus.edu" required></div>
-        <div class="form-field"><label for="login-password">Password</label><input id="login-password" name="password" type="password" placeholder="Enter your password" required></div>
-        <button class="button" type="submit">Sign in</button>
-        <p class="login-footer">Demo interface · Sign-in details are not verified</p>
-      </form>
-    </div>`;
-    document.getElementById("login-role").addEventListener("change", (event) => {
-      document.getElementById("faculty-type-field").classList.toggle("hidden", event.target.value !== "faculty");
-    });
-    document.getElementById("login-form").addEventListener("submit", (event) => {
-      event.preventDefault();
-      const form = new FormData(event.currentTarget);
-      const role = form.get("role");
-      window.location.href = role === "faculty"
-        ? `${roleConfig.faculty.route}?type=${encodeURIComponent(form.get("type"))}`
-        : roleConfig[role].route;
-    });
+  function shell(content) {
+    root.innerHTML = `${header()}<main class="page-shell">${content}</main>`;
   }
 
-  function renderDashboard() {
-    localStorage.setItem("activerse360-data", JSON.stringify(data));
-    root.innerHTML = `${renderHeader()}<div class="page-shell">${renderMain()}</div>`;
-    attachPosterTimer();
+  function tabs(items) {
+    return `<nav class="tabs">${items.map((item) => `<button class="tab-button ${state.tab === item ? "active" : ""}" data-action="tab" data-tab="${esc(item)}">${esc(item)}</button>`).join("")}</nav>`;
   }
 
-  function renderMain() {
-    if (isAdmin()) return renderAdmin();
-    if (isCoordinator()) return renderCoordinator();
-    if (isFaculty()) return renderFaculty();
-    return renderStudent();
+  function titleLayers(item) {
+    return item.titleCard ?
+      `<img class="title-card-image" src="${esc(item.titleCard)}" alt=""><span class="title-card-fade"></span>` : "";
   }
 
-  function renderPoster() {
-    const poster = data.posters[state.posterIndex % data.posters.length];
-    return `<section class="section">
-      <div class="section-heading"><div><h2>Upcoming Events</h2><p class="subheading">A glimpse of what's coming to campus</p></div></div>
-      <div class="poster-wrap">
-        <div class="poster ${esc(poster.tone)}" ${poster.image ? `style="background-image:linear-gradient(120deg,#252a4380,#252a4380),url('${esc(poster.image)}');background-size:cover;background-position:center"` : ""}><h2>${esc(poster.title)}</h2><p>${esc(poster.detail)}</p></div>
-        ${isAdmin() ? `<button class="button small poster-add" data-action="add-poster">Add Poster +</button>` : ""}
-        <div class="poster-dots">${data.posters.map((_, index) => `<button aria-label="Show poster ${index + 1}" class="poster-dot ${index === state.posterIndex % data.posters.length ? "active" : ""}" data-action="poster-dot" data-index="${index}"></button>`).join("")}</div>
-      </div>
-    </section>`;
+  function card(item, options = {}) {
+    const count = options.count ?? 0;
+    const meta = options.meta || "";
+    const action = options.action || "";
+    const menu = options.menu || "";
+    const clickable = options.clickable ? `data-action="${esc(options.clickAction)}" ${Object.entries(options.clickData || {}).map(([key, value]) => `data-${esc(key)}="${esc(value)}"`).join(" ")}` : "";
+    return `<article class="item-card ${item.titleCard ? "has-title-card" : ""} ${options.pinned ? "pinned-card" : ""}" ${clickable}>
+      ${titleLayers(item)}
+      <div class="item-main">${options.pinned ? `<span class="pinned-label"><span class="star">★</span>Your club</span>` : ""}<h3>${esc(item.name)}</h3><p class="item-meta">${esc(meta)}</p></div>
+      <div class="item-actions">${action}${count > 0 ? `<span class="count-badge" aria-label="${count}">${count}</span>` : ""}${menu}</div>
+    </article>`;
   }
 
-  function renderTabs(tabs, selected, action) {
-    return `<nav class="tabs" aria-label="Dashboard sections">${tabs.map((tab) =>
-      `<button class="tab-button ${selected === tab ? "active" : ""}" data-action="${action}" data-tab="${esc(tab)}">${esc(tab)}</button>`
-    ).join("")}</nav>`;
+  function menu(type, name, club = "", event = "") {
+    const key = `${type}|${name}|${club}|${event}`;
+    const items = type.startsWith("admin") ? ["In-charge", "Delete"] :
+      type === "faculty" ? [] : ["Delete"];
+    return `<div class="menu-area"><button class="menu-button" data-action="menu" data-key="${esc(key)}" aria-label="More actions">⋮</button>
+      ${state.openMenu === key ? `<div class="menu-popover">${items.map((item) => `<button class="menu-item ${item === "Delete" ? "delete" : ""}" data-action="menu-option" data-type="${esc(type)}" data-name="${esc(name)}" data-club="${esc(club)}" data-event="${esc(event)}" data-option="${esc(item)}">${item}</button>`).join("")}</div>` : ""}</div>`;
   }
 
-  function renderAdmin() {
-    const tabs = ["College Events", "Clubs", "Faculties"];
-    return `<div class="page-heading"><div><h1>Admin dashboard</h1><p class="subheading">Manage campus events, clubs and faculty access.</p></div></div>
-      ${renderPoster()}
-      ${renderTabs(tabs, state.adminTab, "admin-tab")}
-      ${state.adminTab === "College Events" ? renderAdminCollegeEvents() : ""}
-      ${state.adminTab === "Clubs" ? renderAdminClubs() : ""}
-      ${state.adminTab === "Faculties" ? renderFaculties() : ""}`;
-  }
-
-  function renderViewToggle(selected, action) {
-    return `<div class="toggle-group"><button class="toggle-button ${selected === "Open" ? "active" : ""}" data-action="${action}" data-view="Open">Open</button><button class="toggle-button ${selected === "Closed" ? "active" : ""}" data-action="${action}" data-view="Closed">Closed</button></div>`;
-  }
-
-  function renderAdminCollegeEvents() {
-    return `<section class="section">
-      <div class="section-heading"><h2>College Events</h2><div class="inline-actions">${renderViewToggle(state.collegeView, "college-view")}<button class="button small" data-action="add-college-event">Add +</button></div></div>
-      ${state.collegeView === "Open" ? renderEventList(data.collegeEvents.filter((event) => event.open), { menu: "admin-college" }) : renderCompletedTable(data.collegeEvents.filter((event) => !event.open), "college")}
-    </section>`;
-  }
-
-  function renderAdminClubs() {
-    if (state.adminClub) {
-      const club = findClub(state.adminClub);
-      if (!club) { state.adminClub = null; return renderAdminClubs(); }
-      return `<div class="breadcrumb"><button data-action="back-admin-clubs">Clubs</button><span>›</span><span>${esc(club.name)}</span></div>
-        <section class="section">
-          <div class="section-heading"><h2>${esc(club.name)}</h2>${renderViewToggle(state.clubView, "club-view")}</div>
-          ${state.clubView === "Open" ? renderEventList(club.events.filter((event) => event.open), { menu: "admin-club-event", club: club.name }) : renderCompletedTable(club.events.filter((event) => !event.open), "club")}
-        </section>`;
-    }
-    return `<section class="section">
-      <div class="section-heading"><h2>Clubs</h2><button class="button small" data-action="add-club">Add +</button></div>
-      ${renderClubList(data.clubs, { menu: "admin-club", admin: true })}
-    </section>`;
-  }
-
-  function renderCoordinator() {
-    const tabs = ["College Events", "Clubs"];
-    return `<div class="page-heading"><div><h1>Coordinator dashboard</h1><p class="subheading">Your campus activities at a glance.</p></div></div>
-      ${renderPoster()}${renderTabs(tabs, state.coordinatorTab, "coordinator-tab")}
-      ${state.coordinatorTab === "College Events" ? `<section class="section"><div class="section-heading"><h2>College Events</h2></div>${renderEventList(data.collegeEvents.filter((event) => event.open), { readOnly: true })}</section>` : renderCoordinatorClubs()}`;
-  }
-
-  function renderCoordinatorClubs() {
-    if (state.coordinatorEvent) {
-      const club = findClub(state.coordinatorClub);
-      const event = findEvent(club, state.coordinatorEvent);
-      if (!club || !event) { state.coordinatorEvent = null; return renderCoordinatorClubs(); }
-      return `<div class="breadcrumb"><button data-action="back-coordinator-clubs">Clubs</button><span>›</span><button data-action="back-coordinator-event">${esc(club.name)}</button><span>›</span><span>${esc(event.name)}</span></div>
-        <section class="section"><div class="section-heading"><div><h2>${esc(event.name)} · Challenges</h2><p class="subheading">Registration closes automatically after the last date.</p></div><button class="button small" data-action="add-challenge">Add +</button></div>${renderChallenges(event.challenges, { menu: "coordinator-challenge", club: club.name, event: event.name })}</section>`;
-    }
-    if (state.coordinatorClub) {
-      const club = findClub(state.coordinatorClub);
-      if (!club) { state.coordinatorClub = null; return renderCoordinatorClubs(); }
-      return `<div class="breadcrumb"><button data-action="back-coordinator-clubs">Clubs</button><span>›</span><span>${esc(club.name)}</span></div>
-        <section class="section"><div class="section-heading"><h2>${esc(club.name)}</h2>${renderViewToggle(state.coordinatorClubView, "coordinator-club-view")}</div>
-        ${state.coordinatorClubView === "Open" ? `<div class="section-heading"><span></span><button class="button small" data-action="add-club-event">Add +</button></div>${renderEventList(club.events.filter((event) => event.open), { menu: "coordinator-event", club: club.name, clickable: true })}` : renderCompletedTable(club.events.filter((event) => !event.open), "coordinator")}</section>`;
-    }
-    const ownClub = findClub("Photography Club");
-    const otherClubs = data.clubs.filter((club) => club.name !== "Photography Club");
-    return `<section class="section"><h2 class="pinned-label"><span class="star">★</span>Your club</h2>${ownClub ? renderClubList([ownClub], { pinned: true, coordinator: true }) : `<div class="empty-state">Your club is not available.</div>`}
-      <div class="section-heading" style="margin-top:24px"><h2>All clubs</h2></div>${otherClubs.length ? renderClubList(otherClubs, { readOnly: true }) : `<p class="muted">No other clubs yet.</p>`}</section>`;
-  }
-
-  function renderStudent() {
-    if (state.studentEvent) {
-      const club = findClub(state.studentClub);
-      const event = findEvent(club, state.studentEvent);
-      if (!club || !event) { state.studentEvent = null; return renderStudent(); }
-      return `<div class="page-heading"><div><div class="breadcrumb"><button data-action="student-clubs">Clubs</button><span>›</span><button data-action="student-club">${esc(club.name)}</button><span>›</span><span>${esc(event.name)}</span></div><h1>${esc(event.name)}</h1><p class="subheading">Choose a challenge to participate in.</p></div></div>${renderChallenges(event.challenges, { student: true, club: club.name, event: event.name })}`;
-    }
-    if (state.studentClub) {
-      const club = findClub(state.studentClub);
-      if (!club) { state.studentClub = null; return renderStudent(); }
-      return `<div class="page-heading"><div><div class="breadcrumb"><button data-action="student-clubs">Clubs</button><span>›</span><span>${esc(club.name)}</span></div><h1>${esc(club.name)}</h1><p class="subheading">Upcoming events from this club.</p></div></div>${renderEventList(club.events.filter((event) => event.open), { student: true, club: club.name, clickable: true })}`;
-    }
-    const tabs = ["College Events", "Clubs"];
-    return `<div class="page-heading"><div><h1>Student dashboard</h1><p class="subheading">Find an event, take on a challenge and get involved.</p></div></div>
-      ${renderPoster()}${renderTabs(tabs, state.studentView, "student-tab")}
-      ${state.studentView === "College Events" ? `<section class="section"><div class="section-heading"><h2>College Events</h2></div>${renderEventList(data.collegeEvents.filter((event) => event.open), { student: true, college: true })}</section>` : `<section class="section"><div class="section-heading"><h2>Clubs</h2></div>${renderClubList(data.clubs, { student: true })}</section>`}`;
-  }
-
-  function renderFaculty() {
-    const tabs = ["College Events", "Clubs", facultyConfig.participationTitle];
-    if (state.facultyEvent) {
-      const club = findClub(state.facultyClub);
-      const event = club ? findEvent(club, state.facultyEvent) : data.collegeEvents.find((item) => item.name === state.facultyEvent);
-      if (event) return `<div class="breadcrumb"><button data-action="${club ? "faculty-clubs" : "faculty-college-events"}">${club ? "Clubs" : "College Events"}</button>${club ? `<span>›</span><button data-action="faculty-club">${esc(club.name)}</button>` : ""}<span>›</span><span>${esc(event.name)}</span></div><section class="section"><div class="section-heading"><h2>${esc(event.name)} · Challenges</h2></div>${renderChallenges(event.challenges, { club: club?.name || "", event: event.name })}</section>`;
-      state.facultyEvent = null;
-    }
-    if (state.facultyClub) {
-      const club = findClub(state.facultyClub);
-      if (club) return `<div class="breadcrumb"><button data-action="faculty-clubs">Clubs</button><span>›</span><span>${esc(club.name)}</span></div><section class="section"><div class="section-heading"><h2>${esc(club.name)}</h2></div>${renderEventList(club.events.filter((event) => event.open), { faculty: true, club: club.name })}</section>`;
-      state.facultyClub = null;
-    }
-    return `<div class="page-heading"><div><h1>${esc(facultyConfig.label)} dashboard</h1><p class="subheading">Browse campus activities and review participation.</p></div></div>
-      ${renderPoster()}${renderTabs(tabs, state.facultyTab, "faculty-tab")}
-      ${state.facultyTab === "College Events" ? `<section class="section"><div class="section-heading"><h2>College Events</h2></div>${renderEventList(data.collegeEvents.filter((event) => event.open), { readOnly: true, faculty: true, college: true })}</section>` : ""}
-      ${state.facultyTab === "Clubs" ? `<section class="section"><div class="section-heading"><h2>Clubs</h2></div>${renderClubList(data.clubs, { readOnly: true, faculty: true })}</section>` : ""}
-      ${state.facultyTab === facultyConfig.participationTitle ? renderParticipationTable() : ""}`;
-  }
-
-  function renderEventList(events, options = {}) {
-    if (!events.length) return `<div class="empty-state panel">No ${options.readOnly ? "upcoming" : "open"} events yet.</div>`;
-    return `<div class="list">${events.map((event) => {
-      const openCount = (event.challenges || []).filter(isChallengeOpen).length;
-      const menu = options.menu ? renderMenu(options.menu, event.name, options.club) : "";
-      let action = `<span class="registration-tag">Registration open</span>`;
-      if (options.student && options.college) action = `<button class="button small" data-action="student-open-college" data-event="${esc(event.name)}">Register</button>`;
-      if (options.faculty && options.college) action = `<button class="button small secondary" data-action="faculty-college-event" data-event="${esc(event.name)}">View challenges</button>`;
-      if (options.student && options.club) action = `<button class="button small secondary" data-action="student-event" data-club="${esc(options.club)}" data-event="${esc(event.name)}">View challenges</button>`;
-      if (options.faculty && options.club) action = `<button class="button small secondary" data-action="faculty-event" data-club="${esc(options.club)}" data-event="${esc(event.name)}">View challenges</button>`;
-      return `<article class="item-card ${options.clickable && !options.student ? "clickable" : ""}" ${options.clickable && !options.student ? `data-action="coordinator-event-open" data-club="${esc(options.club)}" data-event="${esc(event.name)}"` : ""}>
-        <div class="item-main"><h3>${esc(event.name)}</h3><p class="item-meta">${event.challenges?.length || 0} ${event.challenges?.length === 1 ? "challenge" : "challenges"}</p></div>
-        <div class="item-actions">${action}<span class="count-badge" aria-label="${openCount} upcoming/open">${openCount}</span>${menu}</div>
-      </article>`;
-    }).join("")}</div>`;
-  }
-
-  function renderClubList(clubs, options = {}) {
-    if (!clubs.length) return `<div class="empty-state panel">No clubs yet.</div>`;
-    return `<div class="list">${clubs.map((club) => {
-      const count = club.events.filter((event) => event.open).length;
-      const menu = options.menu ? renderMenu(options.menu, club.name) : "";
-      const action = options.student ? `<button class="button small secondary" data-action="student-open-club" data-club="${esc(club.name)}">View events</button>` :
-        options.faculty ? `<button class="button small secondary" data-action="faculty-open-club" data-club="${esc(club.name)}">View events</button>` : `<span class="muted">Upcoming events</span>`;
-      return `<article class="item-card ${options.pinned ? "pinned-card" : ""} ${options.coordinator || options.admin ? "clickable" : ""}" ${options.admin ? `data-action="admin-open-club" data-club="${esc(club.name)}"` : ""}>
-        <div class="item-main"><h3>${options.pinned ? `<span class="star">★</span>` : ""}${esc(club.name)}</h3><p class="item-meta">${count} ${count === 1 ? "upcoming event" : "upcoming events"}</p></div>
-        <div class="item-actions">${action}<span class="count-badge" aria-label="${count} upcoming/open">${count}</span>${menu}
-        ${options.coordinator ? `<button class="button small secondary" data-action="coordinator-club" data-club="${esc(club.name)}">Open club</button>` : ""}</div>
-      </article>`;
-    }).join("")}</div>`;
-  }
-
-  function renderChallenges(challenges, options = {}) {
-    if (!challenges.length) return `<div class="empty-state panel">No challenges yet.</div>`;
-    return `<div class="list">${challenges.map((challenge) => {
-      const open = isChallengeOpen(challenge);
-      const count = challenge.registrations || data.registrations.filter((registration) => registration.club === options.club && registration.event === options.event && registration.challenge === challenge.name).length;
-      const menu = options.menu ? renderMenu(options.menu, challenge.name, options.club, options.event) : "";
-      let action = `<span class="registration-tag">${open ? "Registration open" : "Registration closed"}</span>`;
-      if (options.student) {
-        const registered = hasCurrentRegistration(options.club, options.event, challenge.name);
-        action = registered ? `<button class="button small secondary" disabled>Registered</button>` :
-          `<button class="button small" data-action="register" data-club="${esc(options.club)}" data-event="${esc(options.event)}" data-challenge="${esc(challenge.name)}" ${open ? "" : "disabled"}>${open ? "Register" : "Registration closed"}</button>`;
-      }
-      return `<article class="item-card"><div class="item-main"><h3>${esc(challenge.name)}</h3><p class="item-meta">Last date to register: ${fmtDate(challenge.lastDate)}</p></div><div class="item-actions">${action}<span class="muted">${count} registered</span>${menu}</div></article>`;
-    }).join("")}</div>`;
-  }
-
-  function hasCurrentRegistration(club, event, challenge) {
-    const currentName = sessionStorage.getItem("activerse-student-name") || "";
-    const currentClass = sessionStorage.getItem("activerse-student-class") || "";
-    return data.registrations.some((registration) => registrationKey(registration) === userRegistrationKey(currentName, currentClass, club || "College Event", event, challenge));
-  }
-
-  function renderMenu(type, name, club = "", event = "") {
-    const key = [type, name, club, event].join("::");
-    const options = type === "admin-college" || type === "admin-club" ? ["In-charge", "Delete"] :
-      type === "admin-club-event" ? ["In-charge", "Delete"] : ["Delete"];
-    return `<div class="menu-area"><button class="menu-button" aria-label="More actions" data-action="menu" data-menu="${esc(key)}">⋮</button>${state.openMenu === key ? `<div class="menu-popover">${options.map((option) => `<button class="menu-item ${option === "Delete" ? "delete" : ""}" data-action="menu-option" data-menu-type="${esc(type)}" data-name="${esc(name)}" data-club="${esc(club)}" data-event="${esc(event)}" data-option="${esc(option)}">${option}</button>`).join("")}</div>` : ""}</div>`;
-  }
-
-  function renderCompletedTable(events, mode) {
-    if (!events.length) return `<div class="empty-state panel">No completed events yet.</div>`;
-    return `<div class="table-wrap"><table><thead><tr><th>Event</th><th>Start date</th><th>End date</th><th>Registration opened</th><th>Registration closed</th><th>Event date</th><th>Students</th></tr></thead><tbody>${events.map((event) => `<tr><td>${esc(event.name)}</td><td>${fmtDate(event.startDate)}</td><td>${fmtDate(event.endDate)}</td><td>${fmtDate(event.registrationOpened)}</td><td>${fmtDate(event.registrationClosed)}</td><td>${fmtDate(event.eventDate)}</td><td><button class="button secondary small" data-action="view-students" data-event="${esc(event.name)}" data-mode="${esc(mode)}">View students</button></td></tr>`).join("")}</tbody></table></div>`;
-  }
-
-  function renderFaculties() {
-    return `<section class="section"><div class="section-heading"><h2>Faculties</h2><button class="button small" data-action="add-faculty">Add +</button></div>
-      ${data.faculties.length ? `<div class="list">${data.faculties.map((faculty, index) => `<article class="item-card"><div class="item-main"><h3>${esc(faculty.email)}</h3><p class="item-meta">${faculty.role === "Class Advisor" ? `Class Advisor · ${esc(faculty.className)}` : faculty.role === "HOD" ? `HOD · ${esc(faculty.department)}` : ""}</p></div><div class="item-actions">${renderFacultyMenu(index)}</div></article>`).join("")}</div>` : `<div class="empty-state panel">No faculties added yet.</div>`}</section>`;
-  }
-
-  function renderFacultyMenu(index) {
-    const key = `faculty::${index}`;
-    return `<div class="menu-area"><button class="menu-button" aria-label="Faculty actions" data-action="menu" data-menu="${key}">⋮</button>${state.openMenu === key ? `<div class="menu-popover"><button class="menu-item" data-action="edit-faculty" data-index="${index}">Edit</button><button class="menu-item delete" data-action="delete-faculty" data-index="${index}">Delete</button></div>` : ""}</div>`;
-  }
-
-  function renderParticipationTable() {
-    let rows = data.registrations.slice();
-    if (state.facultyType === "advisor") rows = rows.filter((row) => row.className === ownClass);
-    if (state.facultyType === "hod") rows = rows.filter((row) => row.className.endsWith(` ${ownDepartment}`));
-    if (state.facultyFilter !== "All") rows = rows.filter((row) => row.status === state.facultyFilter);
-    if (state.facultyType === "normal" && state.facultyClass !== "All") rows = rows.filter((row) => row.className === state.facultyClass);
-    const canDecide = facultyConfig.canDecide;
-    return `<section class="section"><div class="section-heading"><h2>${esc(facultyConfig.participationTitle)}</h2>${state.facultyType === "normal" || state.facultyType === "hod" ? `<div class="form-field" style="margin:0;min-width:160px"><label class="hidden" for="participation-class">Class filter</label><select id="participation-class" data-action="faculty-class"><option>All</option>${data.classes.map((className) => `<option ${state.facultyClass === className ? "selected" : ""}>${esc(className)}</option>`).join("")}</select></div>` : ""}</div>
-      <div class="filters" style="margin-bottom:14px">${["All", "Pending", "Accepted", "Rejected"].map((filter) => `<button class="filter-chip ${state.facultyFilter === filter ? "active" : ""}" data-action="faculty-filter" data-filter="${filter}">${filter}</button>`).join("")}</div>
-      ${rows.length ? `<div class="table-wrap"><table><thead><tr><th>Student name</th><th>Class</th><th>Club</th><th>Event name</th><th>Challenge name</th><th>Status</th>${canDecide ? "<th>Action</th>" : ""}</tr></thead><tbody>${rows.map((row) => `<tr><td>${esc(row.studentName)}</td><td>${esc(row.className)}</td><td>${esc(row.club)}</td><td>${esc(row.event)}</td><td>${esc(row.challenge)}</td><td><span class="status-tag ${row.status.toLowerCase()}">${esc(row.status)}</span></td>${canDecide ? `<td>${row.status === "Pending" ? `<div class="inline-actions"><button class="button small" data-action="decide" data-key="${esc(registrationKey(row))}" data-status="Accepted">Accept</button><button class="button small danger" data-action="decide" data-key="${esc(registrationKey(row))}" data-status="Rejected">Reject</button></div>` : `<span class="status-tag ${row.status.toLowerCase()}">${esc(row.status)}</span>`}</td>` : ""}</tr>`).join("")}</tbody></table></div>` : `<div class="empty-state panel">No registrations match these filters.</div>`}</section>`;
-  }
-
-  function showModal(title, description, body, submitLabel = "Save", onSubmit = null) {
-    state.modal = { title, description, body, submitLabel, onSubmit };
+  function modal(title, description, body, submit, handler) {
+    state.modal = { title, description, body, submit, handler };
     renderModal();
   }
 
   function renderModal() {
-    const modalRoot = document.getElementById("modal-root");
-    if (!state.modal) { if (modalRoot) modalRoot.remove(); return; }
-    const target = modalRoot || document.createElement("div");
-    target.id = "modal-root";
+    let target = document.getElementById("modal-root");
+    if (!target) {
+      target = document.createElement("div");
+      target.id = "modal-root";
+      document.body.appendChild(target);
+    }
+    if (!state.modal) { target.innerHTML = ""; return; }
     target.innerHTML = `<div class="modal-backdrop" data-action="backdrop-close"><form class="modal" id="modal-form">
       <h2>${esc(state.modal.title)}</h2><p class="subheading">${esc(state.modal.description || "")}</p>${state.modal.body}
-      <div class="modal-actions"><button type="button" class="button secondary" data-action="close-modal">Cancel</button><button type="submit" class="button">${esc(state.modal.submitLabel)}</button></div>
+      <div class="modal-actions"><button type="button" class="button secondary" data-action="close-modal">Cancel</button><button type="submit" class="button">${esc(state.modal.submit)}</button></div>
     </form></div>`;
-    if (!modalRoot) document.body.appendChild(target);
-    target.querySelector(".modal-backdrop").addEventListener("click", (event) => {
-      if (event.target === event.currentTarget) closeModal();
-    });
     target.querySelector("#modal-form").addEventListener("submit", (event) => {
       event.preventDefault();
-      if (state.modal?.onSubmit) state.modal.onSubmit(new FormData(event.currentTarget), event.currentTarget);
+      state.modal.handler(new FormData(event.currentTarget), event.currentTarget);
     });
   }
 
@@ -347,250 +116,559 @@
     renderModal();
   }
 
-  function textField(id, label, placeholder = "", type = "text", value = "") {
-    return `<div class="form-field"><label for="${id}">${label}</label><input id="${id}" name="${id}" type="${type}" placeholder="${placeholder}" value="${esc(value)}" required></div>`;
+  function field(name, label, type = "text", value = "", required = true) {
+    return `<div class="form-field"><label for="${esc(name)}">${esc(label)}</label>
+      <input id="${esc(name)}" name="${esc(name)}" type="${esc(type)}" value="${esc(value)}" ${required ? "required" : ""}></div>`;
   }
 
-  function openRegistrationModal(club, event, challenge) {
-    showModal("Register for challenge", "Enter your details to submit a pending registration.", `${textField("studentName", "Student name", "Your full name")}${`<div class="form-field"><label for="className">Class</label><select id="className" class="scroll-select" name="className" required size="5">${data.classes.map((className) => `<option>${esc(className)}</option>`).join("")}</select></div>`}<div class="form-field"><label for="challengeName">Challenge name</label><input id="challengeName" name="challengeName" value="${esc(challenge)}" readonly></div>`, "Register", (form) => {
-      const studentName = String(form.get("studentName")).trim();
-      const className = String(form.get("className"));
-      // Future Flask API / MySQL call: create the pending challenge registration.
-      data.registrations.push({ studentName, className, club: club || "College Event", event, challenge, status: "Pending" });
-      sessionStorage.setItem("activerse-student-name", studentName);
-      sessionStorage.setItem("activerse-student-class", className);
-      const item = club ? findEvent(findClub(club), event) : data.collegeEvents.find((entry) => entry.name === event);
-      const itemChallenge = item?.challenges.find((entry) => entry.name === challenge);
-      if (itemChallenge) itemChallenge.registrations = (itemChallenge.registrations || 0) + 1;
-      closeModal();
-      renderDashboard();
-    });
+  function titleUpload(initial = "") {
+    return `<div class="form-field"><label>Title card <span class="muted">(optional)</span></label>
+      <input id="titleCardFile" name="titleCardFile" type="file" accept="image/*" hidden>
+      <div id="titleCardPreview" class="title-card-upload ${initial ? "has-preview" : ""}">
+        ${initial ? `<img src="${esc(initial)}" alt="Title card preview"><div class="title-card-upload-actions"><label for="titleCardFile">Change</label><button type="button" id="removeTitleCard">Remove</button></div>` : `<div class="title-card-upload-empty"><strong>Upload title card</strong><span>JPG or PNG</span></div>`}
+      </div><label id="titleCardChoose" for="titleCardFile" class="${initial ? "hidden" : ""}"><span class="button secondary small title-card-choose">Choose image</span></label>
+      <p class="title-card-upload-hint">Appears as a faded background on the card. Recommended 1584 x 396 px, JPG or PNG, max 2 MB</p><p id="titleCardError" class="title-card-error"></p>
+    </div>`;
   }
 
-  function openAddFaculty(facultyIndex = null) {
-    const existing = facultyIndex === null ? null : data.faculties[facultyIndex];
-    const selectedRole = existing?.role || "Faculty";
-    const fields = `<div class="form-field"><label for="facultyEmail">Faculty email ID</label><input id="facultyEmail" name="facultyEmail" type="email" value="${esc(existing?.email || "")}" placeholder="name@campus.edu" required></div>
-      <div class="form-field"><label for="facultyRole">Role</label><select id="facultyRole" name="facultyRole"><option ${selectedRole === "Faculty" ? "selected" : ""}>Faculty</option><option ${selectedRole === "Class Advisor" ? "selected" : ""}>Class Advisor</option><option ${selectedRole === "HOD" ? "selected" : ""}>HOD</option></select></div>
-      <div class="form-field ${selectedRole === "Class Advisor" ? "" : "hidden"}" id="faculty-class-field"><label for="facultyClass">Class</label><select id="facultyClass" class="scroll-select" name="facultyClass" size="5">${data.classes.map((className) => `<option ${existing?.className === className ? "selected" : ""}>${esc(className)}</option>`).join("")}</select></div>
-      <div class="form-field ${selectedRole === "HOD" ? "" : "hidden"}" id="faculty-department-field"><label for="facultyDepartment">Department</label><select id="facultyDepartment" name="facultyDepartment">${data.departments.map((department) => `<option ${existing?.department === department ? "selected" : ""}>${esc(department)}</option>`).join("")}</select></div>`;
-    showModal(existing ? "Edit faculty" : "Add faculty", "Assign faculty access for the campus portal.", fields, existing ? "Save changes" : "Add", (form) => {
-      const role = String(form.get("facultyRole"));
-      const record = { email: String(form.get("facultyEmail")).trim(), role };
-      if (role === "Class Advisor") record.className = String(form.get("facultyClass"));
-      if (role === "HOD") record.department = String(form.get("facultyDepartment"));
-      // Future Flask API / MySQL call: save this faculty access record.
-      if (existing) data.faculties[facultyIndex] = record;
-      else data.faculties.push(record);
-      closeModal();
-      renderDashboard();
+  function setupTitleUpload(initial = "") {
+    let result = initial;
+    const input = document.getElementById("titleCardFile");
+    const preview = document.getElementById("titleCardPreview");
+    const error = document.getElementById("titleCardError");
+    const choose = document.getElementById("titleCardChoose");
+    if (!input) return () => result;
+    input.addEventListener("change", () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      if (!file.type.startsWith("image/")) { error.textContent = "Please choose an image file."; input.value = ""; return; }
+      if (file.size > 2 * 1024 * 1024) { error.textContent = "Image must be 2 MB or smaller."; input.value = ""; return; }
+      error.textContent = "";
+      const reader = new FileReader();
+      reader.onload = () => {
+        result = reader.result;
+        // Flask API: upload the image to the server or MySQL and save its URL instead.
+        preview.className = "title-card-upload has-preview";
+        preview.innerHTML = `<img src="${esc(result)}" alt="Title card preview"><div class="title-card-upload-actions"><label for="titleCardFile">Change</label><button type="button" id="removeTitleCard">Remove</button></div>`;
+        choose?.classList.add("hidden");
+        document.getElementById("removeTitleCard").addEventListener("click", remove);
+      };
+      reader.readAsDataURL(file);
     });
-    const roleSelect = document.getElementById("facultyRole");
-    roleSelect.addEventListener("change", () => {
-      document.getElementById("faculty-class-field").classList.toggle("hidden", roleSelect.value !== "Class Advisor");
-      document.getElementById("faculty-department-field").classList.toggle("hidden", roleSelect.value !== "HOD");
-    });
+    document.getElementById("removeTitleCard")?.addEventListener("click", remove);
+    function remove() {
+      result = "";
+      input.value = "";
+      preview.className = "title-card-upload";
+      preview.innerHTML = `<div class="title-card-upload-empty"><strong>Upload title card</strong><span>JPG or PNG</span></div>`;
+      choose?.classList.remove("hidden");
+    }
+    return () => result;
   }
 
-  function openInChargeModal(type, name, club) {
-    showModal("Assign in-charge", "Enter the faculty email ID to give access.", textField("inChargeEmail", "Email ID", "name@campus.edu", "email"), "Give access", (form) => {
-      const email = String(form.get("inChargeEmail")).trim();
-      if (type === "admin-college") {
-        const event = data.collegeEvents.find((entry) => entry.name === name);
-        if (event) event.inCharge = email;
-      } else {
-        const targetClub = findClub(type === "admin-club-event" ? club : name);
-        if (type === "admin-club-event") {
-          const targetEvent = findEvent(targetClub, name);
-          if (targetEvent) targetEvent.inCharge = email;
-        } else if (targetClub) targetClub.inCharge = email;
+  function posterSlider() {
+    if (!data.posters.length) return "";
+    const poster = data.posters[state.posterIndex % data.posters.length];
+    return `<section class="section poster-section"><div class="section-heading"><div><h2>Upcoming Events</h2><p class="subheading">A glimpse of what's coming to campus</p></div></div>
+      <div class="poster-wrap"><div class="poster ${esc(poster.tone || "poster-indigo")}">${poster.image ? `<img src="${esc(poster.image)}" alt="">` : ""}<div><h2>${esc(poster.title)}</h2><p>${esc(poster.detail || "")}</p></div></div>
+      ${page === "admin" ? `<button class="button small poster-add" data-action="add-poster">Add Poster +</button>` : ""}
+      <div class="poster-dots">${data.posters.map((_, index) => `<button class="poster-dot ${index === state.posterIndex % data.posters.length ? "active" : ""}" data-action="poster-dot" data-index="${index}" aria-label="Show poster ${index + 1}"></button>`).join("")}</div></div></section>`;
+  }
+
+  function eventRows(events, options = {}) {
+    if (!events.length) return `<div class="empty-state panel">No upcoming events.</div>`;
+    return `<div class="list">${events.filter((event) => event.open !== false).map((event) => {
+      const count = event.challenges?.filter(challengeOpen).length || 0;
+      let action = `<span class="registration-tag">Registration open</span>`;
+      let menuHtml = "";
+      if (options.admin) menuHtml = options.club ? menu("admin-club-event", event.name, options.club) : menu("admin-event", event.name);
+      if (options.coordinator) menuHtml = menu("coordinator-event", event.name, options.club);
+      if (options.student && options.club) action = `<button class="button small secondary" data-action="student-event-open" data-club="${esc(options.club)}" data-event="${esc(event.name)}">View challenges</button>`;
+      else if (options.student) action = `<button class="button small" data-action="student-register-college" data-event="${esc(event.name)}">Register</button>`;
+      if (options.faculty) action = `<button class="button small secondary" data-action="faculty-event" data-club="${esc(options.club || "")}" data-event="${esc(event.name)}">View challenges</button>`;
+      return card(event, {
+        count,
+        meta: `${event.challenges?.length || 0} ${(event.challenges?.length || 0) === 1 ? "challenge" : "challenges"}`,
+        action, menu: menuHtml,
+        clickable: options.clickable,
+        clickAction: "coordinator-event",
+        clickData: { club: options.club || "", event: event.name }
+      });
+    }).join("")}</div>`;
+  }
+
+  function clubRows(clubs, options = {}) {
+    if (!clubs.length) return `<div class="empty-state panel">No clubs.</div>`;
+    return `<div class="list">${clubs.map((club) => {
+      const count = club.events?.filter((event) => event.open !== false).length || 0;
+      let action = "";
+      if (options.admin) action = "";
+      if (options.student) action = `<button class="button small secondary" data-action="student-club-open" data-club="${esc(club.name)}">View events</button>`;
+      if (options.faculty) action = `<button class="button small secondary" data-action="faculty-club-open" data-club="${esc(club.name)}">View events</button>`;
+      return card(club, {
+        count, meta: `${count} upcoming ${count === 1 ? "event" : "events"}`,
+        action,
+        menu: options.admin ? menu("admin-club", club.name) : "",
+        pinned: options.pinned,
+        clickable: options.admin || options.coordinator,
+        clickAction: options.admin ? "admin-club-open" : "coordinator-club-open",
+        clickData: { club: club.name }
+      });
+    }).join("")}</div>`;
+  }
+
+  function challengeRows(challenges, options = {}) {
+    if (!challenges.length) return `<div class="empty-state panel">No challenges.</div>`;
+    return `<div class="list">${challenges.map((challenge) => {
+      const open = challengeOpen(challenge);
+      let action = `<span class="registration-tag">${open ? "Registration open" : "Registration closed"}</span>`;
+      let menuHtml = options.coordinator ? menu("coordinator-challenge", challenge.name, options.club, options.event) : "";
+      if (options.student) {
+        const registered = data.registrations.some((row) =>
+          row.club === (options.club || "College Event") && row.event === options.event &&
+          row.challenge === challenge.name && row.studentName);
+        action = registered ? `<button class="button small secondary" disabled>Registered</button>` :
+          `<button class="button small" data-action="student-register" data-club="${esc(options.club || "")}" data-event="${esc(options.event)}" data-challenge="${esc(challenge.name)}" ${open ? "" : "disabled"}>${open ? "Register" : "Registration closed"}</button>`;
       }
-      closeModal();
-      renderDashboard();
+      return card(challenge, {
+        count: challenge.registrations || 0,
+        meta: `Last date to register: ${fmtDate(challenge.lastDate)}`,
+        action, menu: menuHtml
+      });
+    }).join("")}</div>`;
+  }
+
+  function completedTable(events) {
+    if (!events.length) return `<div class="empty-state panel">No completed events.</div>`;
+    return `<div class="table-wrap"><table><thead><tr><th>Event</th><th>Start date</th><th>End date</th><th>Registration opened</th><th>Registration closed</th><th>Event date</th><th>Students</th></tr></thead><tbody>
+      ${events.filter((event) => event.open === false).map((event) => `<tr><td>${esc(event.name)}</td><td>${fmtDate(event.startDate)}</td><td>${fmtDate(event.endDate)}</td><td>${fmtDate(event.registrationOpened)}</td><td>${fmtDate(event.registrationClosed)}</td><td>${fmtDate(event.eventDate)}</td><td><button class="button small secondary" data-action="view-students" data-event="${esc(event.name)}">View students</button></td></tr>`).join("")}
+    </tbody></table></div>`;
+  }
+
+  function toggle(selected, action) {
+    return `<div class="toggle-group"><button class="toggle-button ${selected === "Open" ? "active" : ""}" data-action="${action}" data-view="Open">Open</button><button class="toggle-button ${selected === "Closed" ? "active" : ""}" data-action="${action}" data-view="Closed">Closed</button></div>`;
+  }
+
+  function renderLogin() {
+    root.innerHTML = `<main class="login-shell"><form class="login-card" id="login-form">
+      <div class="login-brand"><span class="brand">Acti<span>Verse360</span></span><p class="subheading">Smart Campus Club &amp; Event Management</p></div>
+      <div class="form-field"><label for="role">I am signing in as</label><select id="role" name="role"><option value="admin">Admin</option><option value="coordinator">Coordinator</option><option value="faculty">Faculty</option><option value="student">Student</option></select></div>
+      <div class="form-field"><label for="email">Email address</label><input id="email" name="email" type="email" required placeholder="you@campus.edu"></div>
+      <div class="form-field"><label for="password">Password</label><input id="password" name="password" type="password" required placeholder="Enter your password"></div>
+      <button class="button" type="submit">Sign in</button>
+      <a class="signup-link" id="faculty-signup-link" href="/faculty-signup">Faculty sign up</a>
+      <p class="login-footer">Demo interface · Sign-in details are not verified</p>
+    </form></main>`;
+    document.getElementById("login-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      const form = new FormData(event.currentTarget);
+      const role = form.get("role");
+      if (role === "faculty") {
+        const email = String(form.get("email")).trim().toLowerCase();
+        const faculty = data.faculties.find((item) => item.email.toLowerCase() === email);
+        const type = faculty?.role === "Class Advisor" ? "advisor" : faculty?.role === "HOD" ? "hod" : "normal";
+        location.href = `/faculty?type=${type}&email=${encodeURIComponent(email)}`;
+      } else location.href = `/${role}`;
     });
   }
 
-  function attachPosterTimer() {
-    window.clearInterval(window.activersePosterTimer);
-    if (!data.posters.length) return;
-    window.activersePosterTimer = window.setInterval(() => {
-      if (!document.body.contains(root)) return;
-      state.posterIndex = (state.posterIndex + 1) % data.posters.length;
-      const posterSection = root.querySelector(".poster-wrap");
-      if (posterSection) {
-        const poster = data.posters[state.posterIndex];
-        const panel = posterSection.querySelector(".poster");
-        panel.className = `poster ${esc(poster.tone)}`;
-        panel.style.backgroundImage = poster.image ? `linear-gradient(120deg,#252a4380,#252a4380),url('${poster.image}')` : "";
-        panel.style.backgroundSize = poster.image ? "cover" : "";
-        panel.style.backgroundPosition = poster.image ? "center" : "";
-        panel.innerHTML = `<h2>${esc(poster.title)}</h2><p>${esc(poster.detail)}</p>`;
-        posterSection.querySelectorAll(".poster-dot").forEach((dot, index) => dot.classList.toggle("active", index === state.posterIndex));
-      }
-    }, 4000);
+  function renderFacultySignup() {
+    root.innerHTML = `<main class="login-shell"><form class="login-card" id="signup-form">
+      <div class="login-brand"><span class="brand">Faculty <span>sign up</span></span><p class="subheading">ActiVerse360</p></div>
+      ${field("signupEmail", "Faculty email ID", "email")}
+      ${field("signupPassword", "Password", "password")}
+      <div class="form-field"><label for="signupRole">Role</label><select id="signupRole" name="signupRole"><option>Faculty</option><option>Class Advisor</option><option>HOD</option></select></div>
+      <div class="form-field hidden" id="signupClassField"><label for="signupClass">Class</label><select id="signupClass" name="signupClass">${data.classes.map((item) => `<option>${esc(item)}</option>`).join("")}</select></div>
+      <div class="form-field hidden" id="signupDepartmentField"><label for="signupDepartment">Department</label><select id="signupDepartment" name="signupDepartment">${data.departments.map((item) => `<option>${esc(item)}</option>`).join("")}</select></div>
+      <button class="button" type="submit">Create faculty account</button><a class="signup-link" href="/">Back to sign in</a>
+      <p class="login-footer">Frontend-only account setup</p>
+    </form></main>`;
+    const role = document.getElementById("signupRole");
+    role.addEventListener("change", () => {
+      document.getElementById("signupClassField").classList.toggle("hidden", role.value !== "Class Advisor");
+      document.getElementById("signupDepartmentField").classList.toggle("hidden", role.value !== "HOD");
+    });
+    document.getElementById("signup-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      const form = new FormData(event.currentTarget);
+      const record = { email: String(form.get("signupEmail")).trim(), role: String(form.get("signupRole")) };
+      if (record.role === "Class Advisor") record.className = String(form.get("signupClass"));
+      if (record.role === "HOD") record.department = String(form.get("signupDepartment"));
+      // Future Flask API / MySQL call: create the faculty account.
+      data.faculties = data.faculties.filter((item) => item.email !== record.email);
+      data.faculties.push(record);
+      save();
+      location.href = record.role === "Class Advisor" ? "/faculty?type=advisor&email=" + encodeURIComponent(record.email) :
+        record.role === "HOD" ? "/faculty?type=hod&email=" + encodeURIComponent(record.email) :
+        "/faculty?type=normal&email=" + encodeURIComponent(record.email);
+    });
+  }
+
+  function renderAdmin() {
+    shell(`<div class="page-heading"><div><h1>Admin dashboard</h1><p class="subheading">Manage campus events, clubs and faculty access.</p></div></div>${posterSlider()}
+      ${tabs(["College Events", "Clubs", "Faculties"])}
+      ${state.tab === "College Events" ? adminCollegeEvents() :
+        state.tab === "Clubs" ? adminClubs() : adminFaculties()}`);
+  }
+
+  function adminCollegeEvents() {
+    if (state.collegeView === "Closed") return `<section class="section"><div class="section-heading"><h2>College Events</h2>${toggle(state.collegeView, "college-view")}</div>${completedTable(data.collegeEvents)}</section>`;
+    return `<section class="section"><div class="section-heading"><h2>College Events</h2><div class="inline-actions">${toggle(state.collegeView, "college-view")}<button class="button small" data-action="add-college-event">Add +</button></div></div>
+      ${eventRows(data.collegeEvents, { admin: true })}</section>`;
+  }
+
+  function adminClubs() {
+    if (state.adminClub) {
+      const club = findClub(state.adminClub);
+      if (!club) { state.adminClub = null; return adminClubs(); }
+      return `<div class="breadcrumb"><button data-action="back-admin-clubs">Clubs</button><span>›</span><span>${esc(club.name)}</span></div>
+        <section class="section"><div class="section-heading"><h2>${esc(club.name)}</h2>${toggle(state.clubView, "club-view")}</div>
+        ${state.clubView === "Open" ? eventRows(club.events, { admin: true, club: club.name }) : completedTable(club.events)}</section>`;
+    }
+    return `<section class="section"><div class="section-heading"><h2>Clubs</h2><button class="button small" data-action="add-club">Add +</button></div>${clubRows(data.clubs, { admin: true })}</section>`;
+  }
+
+  function adminFaculties() {
+    return `<section class="section"><div class="section-heading"><h2>Faculties</h2><button class="button small" data-action="add-faculty">Add +</button></div>
+      ${data.faculties.length ? `<div class="list">${data.faculties.map((faculty, index) => {
+        const detail = faculty.role === "Class Advisor" ? `Class Advisor · ${faculty.className}` :
+          faculty.role === "HOD" ? `HOD · ${faculty.department}` : "Faculty";
+        const key = `faculty|${index}`;
+        return card({ name: faculty.email }, {
+          meta: detail,
+          menu: `<div class="menu-area"><button class="menu-button" data-action="menu" data-key="${esc(key)}" aria-label="Faculty actions">⋮</button>
+            ${state.openMenu === key ? `<div class="menu-popover"><button class="menu-item" data-action="edit-faculty" data-index="${index}">Edit</button><button class="menu-item delete" data-action="delete-faculty" data-index="${index}">Delete</button></div>` : ""}</div>`
+        });
+      }).join("")}</div>` : `<div class="empty-state panel">No faculties.</div>`}</section>`;
+  }
+
+  function renderCoordinator() {
+    shell(`<div class="page-heading"><div><h1>Coordinator dashboard</h1><p class="subheading">Coordinate campus activities.</p></div></div>${posterSlider()}
+      ${tabs(["College Events", "Clubs"])}
+      ${state.tab === "College Events" ? `<section class="section"><div class="section-heading"><h2>College Events</h2></div>${eventRows(data.collegeEvents, {})}</section>` : coordinatorClubs()}`);
+  }
+
+  function coordinatorClubs() {
+    if (state.coordinatorEvent) {
+      const club = findClub(state.coordinatorClub);
+      const event = findEvent(club, state.coordinatorEvent);
+      if (!club || !event) { state.coordinatorEvent = null; return coordinatorClubs(); }
+      return `<div class="breadcrumb"><button data-action="back-coordinator-clubs">Clubs</button><span>›</span><button data-action="back-coordinator-event">${esc(club.name)}</button><span>›</span><span>${esc(event.name)}</span></div>
+        <section class="section"><div class="section-heading"><h2>${esc(event.name)} · Challenges</h2><button class="button small" data-action="add-challenge" data-club="${esc(club.name)}" data-event="${esc(event.name)}">Add +</button></div>
+        ${challengeRows(event.challenges, { coordinator: true, club: club.name, event: event.name })}</section>`;
+    }
+    if (state.coordinatorClub) {
+      const club = findClub(state.coordinatorClub);
+      if (!club) { state.coordinatorClub = null; return coordinatorClubs(); }
+      return `<div class="breadcrumb"><button data-action="back-coordinator-clubs">Clubs</button><span>›</span><span>${esc(club.name)}</span></div>
+        <section class="section"><div class="section-heading"><h2>${esc(club.name)}</h2><div class="inline-actions">${toggle(state.clubView, "club-view")}<button class="button small" data-action="add-club-event" data-club="${esc(club.name)}">Add +</button></div></div>
+        ${state.clubView === "Open" ? eventRows(club.events, { coordinator: true, club: club.name, clickable: true }) : completedTable(club.events)}</section>`;
+    }
+    const own = data.clubs.filter((club) => club.inCharge);
+    const others = data.clubs.filter((club) => !club.inCharge);
+    return `<section class="section">${own.length ? `<h2 class="pinned-label"><span class="star">★</span>Your club</h2>${clubRows(own, { coordinator: true, pinned: true })}` : `<div class="empty-state panel">No club assigned to you yet.</div>`}
+      <div class="section-heading clubs-heading"><h2>All clubs</h2></div>${clubRows(others, { coordinator: true })}</section>`;
+  }
+
+  function renderStudent() {
+    if (state.studentEvent) {
+      const club = findClub(state.studentClub);
+      const event = findEvent(club, state.studentEvent);
+      if (!club || !event) { state.studentEvent = null; return renderStudent(); }
+      return shell(`<div class="breadcrumb"><button data-action="student-clubs">Clubs</button><span>›</span><button data-action="student-club">${esc(club.name)}</button><span>›</span><span>${esc(event.name)}</span></div>
+        <section class="section"><div class="section-heading"><h1>${esc(event.name)}</h1></div>${challengeRows(event.challenges, { student: true, club: club.name, event: event.name })}</section>`);
+    }
+    if (state.studentClub) {
+      const club = findClub(state.studentClub);
+      if (!club) { state.studentClub = null; return renderStudent(); }
+      return shell(`<div class="breadcrumb"><button data-action="student-clubs">Clubs</button><span>›</span><span>${esc(club.name)}</span></div>
+        <section class="section"><div class="section-heading"><h1>${esc(club.name)}</h1></div>${eventRows(club.events, { student: true, club: club.name, clickable: true })}</section>`);
+    }
+    shell(`<div class="page-heading"><div><h1>Student dashboard</h1><p class="subheading">Find events and participate in challenges.</p></div></div>${posterSlider()}
+      ${tabs(["College Events", "Clubs"])}
+      ${state.tab === "College Events" ? `<section class="section"><div class="section-heading"><h2>College Events</h2></div>${eventRows(data.collegeEvents, { student: true })}</section>` :
+        `<section class="section"><div class="section-heading"><h2>Clubs</h2></div>${clubRows(data.clubs, { student: true })}</section>`}`);
+  }
+
+  function facultyRoleConfig() {
+    if (facultyParam === "advisor") return { label: "Class Advisor", title: "My Class Participation", ownClass: "III CSDA", ownDepartment: "", canDecide: true };
+    if (facultyParam === "hod") return { label: "HOD", title: "Department Participation", ownClass: "", ownDepartment: "CSDA", canDecide: true };
+    return { label: "Faculty", title: "Participation Status", ownClass: "", ownDepartment: "", canDecide: false };
+  }
+
+  function renderFaculty() {
+    const config = facultyRoleConfig();
+    if (state.facultyEvent) {
+      const club = findClub(state.facultyClub);
+      const event = club ? findEvent(club, state.facultyEvent) : data.collegeEvents.find((item) => item.name === state.facultyEvent);
+      if (event) return shell(`<div class="breadcrumb"><button data-action="faculty-back">${club ? "Clubs" : "College Events"}</button><span>›</span><span>${esc(event.name)}</span></div>
+        <section class="section"><div class="section-heading"><h2>${esc(event.name)} · Challenges</h2></div>${challengeRows(event.challenges, { club: club?.name || "", event: event.name })}</section>`);
+    }
+    if (state.facultyClub) {
+      const club = findClub(state.facultyClub);
+      if (club) return shell(`<div class="breadcrumb"><button data-action="faculty-back-clubs">Clubs</button><span>›</span><span>${esc(club.name)}</span></div>
+        <section class="section"><div class="section-heading"><h1>${esc(club.name)}</h1></div>${eventRows(club.events, { faculty: true, club: club.name })}</section>`);
+    }
+    const emailFaculty = data.faculties.find((item) => item.email.toLowerCase() === String(params.get("email") || "").toLowerCase());
+    if (emailFaculty?.role === "Class Advisor") config.ownClass = emailFaculty.className;
+    if (emailFaculty?.role === "HOD") config.ownDepartment = emailFaculty.department;
+    shell(`<div class="page-heading"><div><h1>${esc(config.label)} dashboard</h1><p class="subheading">Browse activities and review participation.</p></div></div>${posterSlider()}
+      ${tabs(["College Events", "Clubs", config.title])}
+      ${state.tab === "College Events" ? `<section class="section"><div class="section-heading"><h2>College Events</h2></div>${eventRows(data.collegeEvents, { faculty: true })}</section>` :
+        state.tab === "Clubs" ? `<section class="section"><div class="section-heading"><h2>Clubs</h2></div>${clubRows(data.clubs, { faculty: true })}</section>` :
+        participationTable(config)}`);
+  }
+
+  function participationTable(config) {
+    let rows = data.registrations.slice();
+    if (facultyParam === "advisor") rows = rows.filter((row) => row.className === config.ownClass);
+    if (facultyParam === "hod") rows = rows.filter((row) => row.className.endsWith(` ${config.ownDepartment}`));
+    if (state.facultyFilter !== "All") rows = rows.filter((row) => row.status === state.facultyFilter);
+    if (state.facultyClass !== "All") rows = rows.filter((row) => row.className === state.facultyClass);
+    const regKey = (row) => [row.studentName, row.className, row.club, row.event, row.challenge].join("|");
+    return `<section class="section"><div class="section-heading"><h2>${esc(config.title)}</h2>
+      ${facultyParam !== "advisor" ? `<div class="form-field class-filter"><label for="facultyClassFilter">Class</label><select id="facultyClassFilter"><option>All</option>${data.classes.map((item) => `<option ${state.facultyClass === item ? "selected" : ""}>${esc(item)}</option>`).join("")}</select></div>` : ""}</div>
+      <div class="filters">${["All", "Pending", "Accepted", "Rejected"].map((filter) => `<button class="filter-chip ${state.facultyFilter === filter ? "active" : ""}" data-action="faculty-filter" data-filter="${filter}">${filter}</button>`).join("")}</div>
+      ${rows.length ? `<div class="table-wrap"><table><thead><tr><th>Student name</th><th>Class</th><th>Club</th><th>Event name</th><th>Challenge name</th><th>Status</th>${config.canDecide ? "<th>Action</th>" : ""}</tr></thead><tbody>
+        ${rows.map((row) => `<tr><td>${esc(row.studentName)}</td><td>${esc(row.className)}</td><td>${esc(row.club)}</td><td>${esc(row.event)}</td><td>${esc(row.challenge)}</td><td><span class="status-tag ${row.status.toLowerCase()}">${esc(row.status)}</span></td>${config.canDecide ? `<td>${row.status === "Pending" ? `<div class="inline-actions"><button class="button small" data-action="decide" data-key="${esc(regKey(row))}" data-status="Accepted">Accept</button><button class="button small danger" data-action="decide" data-key="${esc(regKey(row))}" data-status="Rejected">Reject</button></div>` : `<span class="status-tag ${row.status.toLowerCase()}">${esc(row.status)}</span>`}</td>` : ""}</tr>`).join("")}
+      </tbody></table></div>` : `<div class="empty-state panel">No registrations match these filters.</div>`}</section>`;
   }
 
   function refresh() {
-    renderDashboard();
+    if (page === "login") renderLogin();
+    else if (page === "faculty-signup") renderFacultySignup();
+    else if (page === "admin") renderAdmin();
+    else if (page === "coordinator") renderCoordinator();
+    else if (page === "student") renderStudent();
+    else if (page === "faculty") renderFaculty();
+  }
+
+  function openFacultyModal(index = null) {
+    const existing = index === null ? null : data.faculties[index];
+    const role = existing?.role || "Faculty";
+    modal(existing ? "Edit faculty" : "Add faculty", "Assign a faculty role and access.", `
+      ${field("facultyEmail", "Faculty email ID", "email", existing?.email || "")}
+      <div class="form-field"><label for="facultyRole">Role</label><select id="facultyRole" name="facultyRole" required><option ${role === "Faculty" ? "selected" : ""}>Faculty</option><option ${role === "Class Advisor" ? "selected" : ""}>Class Advisor</option><option ${role === "HOD" ? "selected" : ""}>HOD</option></select></div>
+      <div class="form-field ${role === "Class Advisor" ? "" : "hidden"}" id="facultyClassField"><label for="facultyClass">Class</label><select id="facultyClass" name="facultyClass" class="scroll-select">${data.classes.map((item) => `<option ${existing?.className === item ? "selected" : ""}>${esc(item)}</option>`).join("")}</select></div>
+      <div class="form-field ${role === "HOD" ? "" : "hidden"}" id="facultyDepartmentField"><label for="facultyDepartment">Department</label><select id="facultyDepartment" name="facultyDepartment">${data.departments.map((item) => `<option ${existing?.department === item ? "selected" : ""}>${esc(item)}</option>`).join("")}</select></div>`,
+      existing ? "Save changes" : "Add",
+      (form) => {
+        const record = { email: String(form.get("facultyEmail")).trim(), role: String(form.get("facultyRole")) };
+        if (record.role === "Class Advisor") record.className = String(form.get("facultyClass"));
+        if (record.role === "HOD") record.department = String(form.get("facultyDepartment"));
+        // Future Flask API / MySQL call: save or update faculty access.
+        if (existing) data.faculties[index] = record;
+        else data.faculties.push(record);
+        save(); closeModal(); refresh();
+      });
+    document.getElementById("facultyRole").addEventListener("change", (event) => {
+      document.getElementById("facultyClassField").classList.toggle("hidden", event.target.value !== "Class Advisor");
+      document.getElementById("facultyDepartmentField").classList.toggle("hidden", event.target.value !== "HOD");
+    });
+  }
+
+  function openRegistration(club, eventName, challengeName) {
+    modal("Register for challenge", "Enter your details to submit a pending registration.", `
+      ${field("studentName", "Student name", "text")}
+      <div class="form-field"><label for="studentClass">Class</label><select id="studentClass" name="studentClass" class="scroll-select" required>${data.classes.map((item) => `<option>${esc(item)}</option>`).join("")}</select></div>
+      <div class="form-field"><label for="challengeName">Challenge name</label><input id="challengeName" name="challengeName" value="${esc(challengeName)}" readonly></div>`,
+      "Register",
+      (form) => {
+        const record = {
+          studentName: String(form.get("studentName")).trim(),
+          className: String(form.get("studentClass")),
+          club: club || "College Event",
+          event: eventName,
+          challenge: challengeName,
+          status: "Pending"
+        };
+        // Future Flask API / MySQL call: create a pending registration.
+        data.registrations.push(record);
+        const container = club ? findEvent(findClub(club), eventName) : data.collegeEvents.find((item) => item.name === eventName);
+        const challenge = container?.challenges.find((item) => item.name === challengeName);
+        if (challenge) challenge.registrations = (challenge.registrations || 0) + 1;
+        data.students.push({ name: record.studentName, rollNo: "", className: record.className, department: record.className.split(" ").slice(1).join(" "), email: "" });
+        save(); closeModal(); refresh();
+      });
   }
 
   document.addEventListener("click", (event) => {
     const button = event.target.closest("[data-action]");
     if (!button) return;
     const action = button.dataset.action;
-    if (action === "close-modal") { closeModal(); return; }
-    if (action === "backdrop-close") return;
-    if (action === "admin-tab") { state.adminTab = button.dataset.tab; state.adminClub = null; }
-    else if (action === "coordinator-tab") { state.coordinatorTab = button.dataset.tab; state.coordinatorClub = null; state.coordinatorEvent = null; }
-    else if (action === "faculty-tab") state.facultyTab = button.dataset.tab;
-    else if (action === "student-tab") state.studentView = button.dataset.tab;
+
+    if (action === "close-modal" || action === "backdrop-close") { if (action !== "backdrop-close") closeModal(); else if (event.target === button) closeModal(); return; }
+    if (action === "tab") { state.tab = button.dataset.tab; state.adminClub = null; state.coordinatorClub = null; state.coordinatorEvent = null; }
     else if (action === "college-view") state.collegeView = button.dataset.view;
     else if (action === "club-view") state.clubView = button.dataset.view;
-    else if (action === "coordinator-club-view") state.coordinatorClubView = button.dataset.view;
+    else if (action === "poster-dot") state.posterIndex = Number(button.dataset.index);
+    else if (action === "menu") state.openMenu = state.openMenu === button.dataset.key ? null : button.dataset.key;
     else if (action === "back-admin-clubs") state.adminClub = null;
+    else if (action === "admin-club-open") { state.adminClub = button.dataset.club; state.clubView = "Open"; }
     else if (action === "back-coordinator-clubs") { state.coordinatorClub = null; state.coordinatorEvent = null; }
     else if (action === "back-coordinator-event") state.coordinatorEvent = null;
+    else if (action === "coordinator-club-open") { state.coordinatorClub = button.dataset.club; state.clubView = "Open"; }
+    else if (action === "coordinator-event") { state.coordinatorEvent = button.dataset.event; }
     else if (action === "student-clubs") { state.studentClub = null; state.studentEvent = null; }
     else if (action === "student-club") state.studentEvent = null;
-    else if (action === "student-open-club") { state.studentClub = button.dataset.club; state.studentEvent = null; }
-    else if (action === "student-event") { state.studentClub = button.dataset.club; state.studentEvent = button.dataset.event; }
-    else if (action === "faculty-clubs") { state.facultyClub = null; state.facultyEvent = null; state.facultyTab = "Clubs"; }
-    else if (action === "faculty-college-events") { state.facultyClub = null; state.facultyEvent = null; state.facultyTab = "College Events"; }
-    else if (action === "faculty-club") state.facultyEvent = null;
-    else if (action === "faculty-open-club") { state.facultyClub = button.dataset.club; state.facultyEvent = null; }
-    else if (action === "faculty-event") { state.facultyClub = button.dataset.club; state.facultyEvent = button.dataset.event; }
-    else if (action === "faculty-college-event") { state.facultyClub = null; state.facultyEvent = button.dataset.event; }
-    else if (action === "admin-open-club") { state.adminTab = "Clubs"; state.adminClub = button.dataset.club; state.clubView = "Open"; }
-    else if (action === "student-open-college") {
-      const selectedEvent = data.collegeEvents.find((item) => item.name === button.dataset.event);
-      if (selectedEvent?.challenges?.length) {
-        state.studentClub = null;
-        state.studentEvent = null;
-        showModal("Choose a challenge", `Register for ${selectedEvent.name}.`, selectedEvent.challenges.map((challenge) => {
-          const registered = hasCurrentRegistration("", selectedEvent.name, challenge.name);
-          const available = isChallengeOpen(challenge);
-          const label = registered ? "Registered" : available ? "Register" : "Registration closed";
-          return `<div class="item-card" style="margin:10px 0;padding:14px"><div class="item-main"><h3>${esc(challenge.name)}</h3><p class="item-meta">Last date: ${fmtDate(challenge.lastDate)}</p></div><button type="button" class="button small ${registered ? "secondary" : ""}" data-action="register-from-modal" data-event="${esc(selectedEvent.name)}" data-challenge="${esc(challenge.name)}" ${registered || !available ? "disabled" : ""}>${label}</button></div>`;
-        }).join(""), "Close");
-        document.querySelector("#modal-form .modal-actions").innerHTML = `<button type="button" class="button secondary" data-action="close-modal">Close</button>`;
-      }
-      return;
-    }
-    else if (action === "register-from-modal") {
-      const eventName = button.dataset.event;
-      const challengeName = button.dataset.challenge;
-      closeModal();
-      openRegistrationModal("", eventName, challengeName);
-      return;
-    }
-    else if (action === "coordinator-club") { state.coordinatorClub = button.dataset.club; state.coordinatorEvent = null; state.coordinatorClubView = "Open"; }
-    else if (action === "coordinator-event-open") { state.coordinatorClub = button.dataset.club; state.coordinatorEvent = button.dataset.event; }
-    else if (action === "student-event-open") { state.studentEvent = button.dataset.event; }
-    else if (action === "menu") { state.openMenu = state.openMenu === button.dataset.menu ? "" : button.dataset.menu; }
-    else if (action === "menu-option") { handleMenuOption(button); return; }
-    else if (action === "add-college-event") {
-      showModal("Add college event", "Create a new college event.", textField("name", "Event name", "Enter event name"), "Add", (form) => {
-        const name = String(form.get("name")).trim();
-        if (name) data.collegeEvents.push({ name, open: true, challenges: [], startDate: "", endDate: "", registrationOpened: "", registrationClosed: "", eventDate: "", inCharge: "" });
-        closeModal(); refresh();
-      }); return;
-    }
-    else if (action === "add-club") {
-      showModal("Add club", "Create a new campus club.", textField("name", "Club name", "Enter club name"), "Add", (form) => {
-        const name = String(form.get("name")).trim();
-        if (name) data.clubs.push({ name, inCharge: "", events: [] });
-        closeModal(); refresh();
-      }); return;
-    }
-    else if (action === "add-club-event") {
-      showModal("Add event", "Add an event to your club.", textField("name", "Event name", "Enter event name"), "Add", (form) => {
-        const club = findClub(state.coordinatorClub);
-        const name = String(form.get("name")).trim();
-        if (club && name) club.events.push({ name, open: true, challenges: [], startDate: "", endDate: "", registrationOpened: "", registrationClosed: "", eventDate: "" });
-        closeModal(); refresh();
-      }); return;
-    }
-    else if (action === "add-challenge") {
-      showModal("Add challenge", "Set a registration deadline and availability.", `${textField("name", "Challenge name", "Enter challenge name")}${textField("lastDate", "Last date to register", "", "date")}<label class="check-field"><input type="checkbox" name="registrationOpen" checked> Open registration</label>`, "Add", (form) => {
-        const event = findEvent(findClub(state.coordinatorClub), state.coordinatorEvent);
-        const name = String(form.get("name")).trim();
-        if (event && name) event.challenges.push({ name, lastDate: String(form.get("lastDate")), open: form.get("registrationOpen") === "on", registrations: 0 });
-        closeModal(); refresh();
-      }); return;
-    }
-    else if (action === "add-faculty") { openAddFaculty(); return; }
-    else if (action === "edit-faculty") { openAddFaculty(Number(button.dataset.index)); return; }
-    else if (action === "delete-faculty") { data.faculties.splice(Number(button.dataset.index), 1); }
-    else if (action === "add-poster") {
-      showModal("Add poster", "Upload an image for the upcoming events slider.", `<div class="form-field"><label for="posterTitle">Poster title</label><input id="posterTitle" name="posterTitle" required></div><div class="form-field"><label for="posterFile">Poster image</label><input id="posterFile" name="posterFile" type="file" accept="image/*" required></div>`, "Add poster", (form) => {
-        const file = form.get("posterFile");
-        const title = String(form.get("posterTitle")).trim();
-        if (file && file.size && title) {
-          const reader = new FileReader();
-          reader.onload = () => {
-            data.posters.push({ title, detail: "Upcoming on campus", tone: "poster-indigo", image: reader.result });
-            closeModal(); refresh();
-          };
-          reader.readAsDataURL(file);
-        }
-      }); return;
-    }
-    else if (action === "poster-dot") state.posterIndex = Number(button.dataset.index);
-    else if (action === "register") { openRegistrationModal(button.dataset.club, button.dataset.event, button.dataset.challenge); return; }
+    else if (action === "student-club-open") { state.studentClub = button.dataset.club; state.studentEvent = null; }
+    else if (action === "student-event-open") { state.studentClub = button.dataset.club; state.studentEvent = button.dataset.event; }
+    else if (action === "faculty-back") { state.facultyClub = null; state.facultyEvent = null; }
+    else if (action === "faculty-back-clubs") { state.facultyClub = null; state.facultyEvent = null; state.tab = "Clubs"; }
+    else if (action === "faculty-club-open") { state.facultyClub = button.dataset.club; state.facultyEvent = null; state.tab = "Clubs"; }
+    else if (action === "faculty-event") { state.facultyClub = button.dataset.club || null; state.facultyEvent = button.dataset.event; }
     else if (action === "faculty-filter") state.facultyFilter = button.dataset.filter;
     else if (action === "decide") {
-      const registration = data.registrations.find((row) => registrationKey(row) === button.dataset.key);
-      if (registration) registration.status = button.dataset.status;
-      // Future Flask API / MySQL call: persist the participation decision.
+      const [studentName, className, club, eventName, challenge] = button.dataset.key.split("|");
+      const row = data.registrations.find((item) => item.studentName === studentName && item.className === className && item.club === club && item.event === eventName && item.challenge === challenge);
+      if (row) { row.status = button.dataset.status; save(); }
+    }
+    else if (action === "add-college-event") {
+      let titleCard = "";
+      modal("Add college event", "Create a new college event.", `${field("eventName", "Event name")}${titleUpload()}`, "Add", (form) => {
+        const name = String(form.get("eventName")).trim();
+        if (name) data.collegeEvents.push({ name, open: true, titleCard, challenges: [] });
+        save(); closeModal(); refresh();
+      });
+      const getTitleCard = setupTitleUpload();
+      state.modal.handler = (form) => {
+        titleCard = getTitleCard();
+        const name = String(form.get("eventName")).trim();
+        if (name) data.collegeEvents.push({ name, open: true, titleCard, challenges: [] });
+        save(); closeModal(); refresh();
+      };
+      return;
+    }
+    else if (action === "add-club") {
+      let titleCard = "";
+      modal("Add club", "Create a new campus club.", `${field("clubName", "Club name")}${titleUpload()}`, "Add", (form) => {
+        titleCard = getTitleCard();
+        const name = String(form.get("clubName")).trim();
+        if (name) data.clubs.push({ name, inCharge: "", titleCard, events: [] });
+        save(); closeModal(); refresh();
+      });
+      const getTitleCard = setupTitleUpload();
+      return;
+    }
+    else if (action === "add-club-event") {
+      let titleCard = "";
+      modal("Add event", "Add an event to this club.", `${field("clubEventName", "Event name")}${titleUpload()}`, "Add", (form) => {
+        titleCard = getTitleCard();
+        const club = findClub(button.dataset.club);
+        const name = String(form.get("clubEventName")).trim();
+        if (club && name) club.events.push({ name, open: true, titleCard, challenges: [] });
+        save(); closeModal(); refresh();
+      });
+      const getTitleCard = setupTitleUpload();
+      return;
+    }
+    else if (action === "add-challenge") {
+      let titleCard = "";
+      modal("Add challenge", "Set challenge details and availability.", `${field("challengeName", "Challenge name")}${field("challengeLastDate", "Last date to register", "date")}<label class="check-field"><input type="checkbox" name="registrationOpen" checked> Open registration</label>${titleUpload()}`, "Add", (form) => {
+        titleCard = getTitleCard();
+        const club = findClub(button.dataset.club);
+        const eventName = findEvent(club, button.dataset.event);
+        const name = String(form.get("challengeName")).trim();
+        if (eventName && name) eventName.challenges.push({ name, lastDate: String(form.get("challengeLastDate")), open: form.get("registrationOpen") === "on", registrations: 0, titleCard });
+        save(); closeModal(); refresh();
+      });
+      const getTitleCard = setupTitleUpload();
+      return;
+    }
+    else if (action === "add-faculty") { openFacultyModal(); return; }
+    else if (action === "edit-faculty") { openFacultyModal(Number(button.dataset.index)); return; }
+    else if (action === "delete-faculty") { data.faculties.splice(Number(button.dataset.index), 1); save(); }
+    else if (action === "menu-option") {
+      const type = button.dataset.type;
+      const name = button.dataset.name;
+      const clubName = button.dataset.club;
+      const eventName = button.dataset.event;
+      state.openMenu = null;
+      if (button.dataset.option === "In-charge") {
+        modal("Assign in-charge", "Enter the faculty email ID.", field("inChargeEmail", "Email ID", "email"), "Give access", (form) => {
+          const email = String(form.get("inChargeEmail")).trim();
+          if (type === "admin-club") {
+            const club = findClub(name); if (club) club.inCharge = email;
+          } else if (type === "admin-club-event") {
+            const club = findClub(clubName);
+            const item = findEvent(club, name); if (item) item.inCharge = email;
+          } else if (type === "admin-event") {
+            const item = data.collegeEvents.find((entry) => entry.name === name); if (item) item.inCharge = email;
+          }
+          save(); closeModal(); refresh();
+        });
+        return;
+      }
+      if (type === "admin-event") data.collegeEvents = data.collegeEvents.filter((item) => item.name !== name);
+      else if (type === "admin-club-event") {
+        const club = findClub(clubName); if (club) club.events = club.events.filter((item) => item.name !== name);
+      }
+      else if (type === "admin-club") data.clubs = data.clubs.filter((item) => item.name !== name);
+      else if (type === "coordinator-event") {
+        const club = findClub(clubName); if (club) club.events = club.events.filter((item) => item.name !== name);
+      } else if (type === "coordinator-challenge") {
+        const event = findEvent(findClub(clubName), eventName); if (event) event.challenges = event.challenges.filter((item) => item.name !== name);
+      }
+      save();
+    }
+    else if (action === "student-register-college") {
+      const event = data.collegeEvents.find((item) => item.name === button.dataset.event);
+      if (event?.challenges.length) openRegistration("", event.name, event.challenges[0].name);
+      else modal("No challenges", "This college event does not have challenges yet.", "", "Close", closeModal);
+      return;
+    }
+    else if (action === "student-register") openRegistration(button.dataset.club, button.dataset.event, button.dataset.challenge);
+    else if (action === "add-poster") {
+      modal("Add poster", "Upload an image for the upcoming events slider.", `${field("posterTitle", "Poster title")}${field("posterDetail", "Poster detail", "text", "", false)}<div class="form-field"><label for="posterFile">Poster image</label><input id="posterFile" name="posterFile" type="file" accept="image/*" required></div>`, "Add poster", (form) => {
+        const file = form.get("posterFile");
+        if (file && file.size) {
+          const reader = new FileReader();
+          reader.onload = () => { data.posters.push({ title: String(form.get("posterTitle")).trim(), detail: String(form.get("posterDetail")).trim(), image: reader.result, tone: "poster-indigo" }); save(); closeModal(); refresh(); };
+          reader.readAsDataURL(file);
+        }
+      });
+      return;
     }
     else if (action === "view-students") {
-      const related = data.registrations.filter((row) => row.event === button.dataset.event);
-      showModal("Event students", `Students registered for ${button.dataset.event}.`, `<div class="table-wrap"><table><thead><tr><th>#</th><th>Name</th><th>Roll no.</th><th>Department</th><th>Year</th><th>Email</th></tr></thead><tbody>${related.length ? related.map((row, index) => {
-        const student = data.students.find((person) => person.name === row.studentName) || { name: row.studentName, rollNo: "—", department: row.className.split(" ").slice(1).join(" "), email: "—" };
-        return `<tr><td>${index + 1}</td><td>${esc(student.name)}</td><td>${esc(student.rollNo)}</td><td>${esc(student.department)}</td><td>${esc(row.className.split(" ")[0])}</td><td>${esc(student.email)}</td></tr>`;
-      }).join("") : `<tr><td colspan="6">No students registered.</td></tr>`}</tbody></table></div>`, "Close");
-      document.querySelector("#modal-form .modal-actions").innerHTML = `<button type="button" class="button secondary" data-action="close-modal">Close</button>`;
+      const rows = data.registrations.filter((row) => row.event === button.dataset.event);
+      modal("Event students", `Students registered for ${button.dataset.event}.`, `<div class="table-wrap"><table><thead><tr><th>#</th><th>Name</th><th>Roll no.</th><th>Department</th><th>Year</th><th>Email</th></tr></thead><tbody>${rows.length ? rows.map((row, index) => {
+        const student = data.students.find((item) => item.name === row.studentName) || {};
+        return `<tr><td>${index + 1}</td><td>${esc(row.studentName)}</td><td>${esc(student.rollNo || "—")}</td><td>${esc(row.className.split(" ").slice(1).join(" "))}</td><td>${esc(row.className.split(" ")[0])}</td><td>${esc(student.email || "—")}</td></tr>`;
+      }).join("") : `<tr><td colspan="6">No students registered.</td></tr>`}</tbody></table></div>`, "Close", closeModal);
       return;
     }
     else return;
-    state.openMenu = "";
+    state.openMenu = null;
     refresh();
+  });
+
+  document.addEventListener("click", (event) => {
+    if (!event.target.closest("[data-action='menu']") && !event.target.closest(".menu-popover")) {
+      if (state.openMenu) { state.openMenu = null; refresh(); }
+    }
   });
 
   document.addEventListener("change", (event) => {
-    if (event.target.matches("#participation-class")) {
-      state.facultyClass = event.target.value;
-      refresh();
-    }
-    if (event.target.matches("#facultyRole")) {
-      document.getElementById("faculty-class-field")?.classList.toggle("hidden", event.target.value !== "Class Advisor");
-      document.getElementById("faculty-department-field")?.classList.toggle("hidden", event.target.value !== "HOD");
-    }
+    if (event.target.id === "facultyClassFilter") { state.facultyClass = event.target.value; refresh(); }
   });
 
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && state.modal) closeModal();
+    if (event.key === "Escape") { if (state.modal) closeModal(); else if (state.openMenu) { state.openMenu = null; refresh(); } }
   });
 
-  function handleMenuOption(button) {
-    const { menuType, name, club, event, option } = button.dataset;
-    state.openMenu = "";
-    if (option === "In-charge") { openInChargeModal(menuType, name, club); return; }
-    if (menuType === "admin-college") data.collegeEvents = data.collegeEvents.filter((item) => item.name !== name);
-    else if (menuType === "admin-club") data.clubs = data.clubs.filter((item) => item.name !== name);
-    else if (menuType === "admin-club-event") {
-      const target = findClub(club);
-      if (target) target.events = target.events.filter((item) => item.name !== name);
-    } else if (menuType === "coordinator-event") {
-      const target = findClub(club);
-      if (target) target.events = target.events.filter((item) => item.name !== name);
-    } else if (menuType === "coordinator-challenge") {
-      const targetEvent = findEvent(findClub(club), event);
-      if (targetEvent) targetEvent.challenges = targetEvent.challenges.filter((item) => item.name !== name);
-    }
-    refresh();
+  if (data.posters.length) {
+    window.setInterval(() => {
+      if (!root.querySelector(".poster-wrap")) return;
+      state.posterIndex = (state.posterIndex + 1) % data.posters.length;
+      const poster = data.posters[state.posterIndex];
+      const panel = root.querySelector(".poster");
+      if (panel) {
+        panel.innerHTML = `${poster.image ? `<img src="${esc(poster.image)}" alt="">` : ""}<div><h2>${esc(poster.title)}</h2><p>${esc(poster.detail || "")}</p></div>`;
+        panel.className = `poster ${esc(poster.tone || "poster-indigo")}`;
+      }
+      root.querySelectorAll(".poster-dot").forEach((dot, index) => dot.classList.toggle("active", index === state.posterIndex));
+    }, 4000);
   }
 
-  if (page === "login") renderLogin();
-  else renderDashboard();
+  refresh();
 })();

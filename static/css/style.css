@@ -79,13 +79,17 @@ h3 { font-size: 16px; margin: 0; }
 .toggle-button.active { color: #282d45; background: white; box-shadow: 0 1px 3px #20243a1a; }
 
 .list { display: flex; flex-direction: column; gap: 16px; }
-.item-card { position: relative; min-height: 100px; padding: 22px 24px; display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+.item-card { position: relative; overflow: hidden; min-height: 100px; padding: 22px 24px; display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+.item-card > * { position: relative; z-index: 1; }
+.item-card.has-title-card { background: #fff; }
+.title-card-image { position: absolute; z-index: 0; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: brightness(1.9) contrast(1.1) saturate(1.15); }
+.title-card-fade { position: absolute; z-index: 0; inset: 0; background: linear-gradient(90deg, rgba(255,255,255,.88) 0%, rgba(255,255,255,.88) 22%, rgba(255,255,255,0) 77%); }
 .item-card.clickable { cursor: pointer; }
 .item-card.clickable:hover { border-color: #b9bff5; }
 .item-main { min-width: 0; }
 .item-main h3 { margin-bottom: 7px; overflow-wrap: anywhere; }
 .item-meta { margin: 0; color: var(--muted); font-size: 12px; }
-.item-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex-wrap: wrap; }
+.item-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex-wrap: wrap; background: #fff; border-radius: 24px; padding: 8px 16px; }
 .registration-tag, .status-tag, .role-tag { display: inline-flex; align-items: center; width: fit-content; border-radius: 999px; padding: 6px 10px; font-size: 11px; font-weight: 600; white-space: nowrap; }
 .registration-tag { color: var(--green); background: #eaf7ef; }
 .count-badge { min-width: 27px; height: 27px; padding: 0 8px; display: grid; place-items: center; border-radius: 50%; color: #fff; background: var(--green); font-size: 12px; font-weight: 700; }
@@ -135,6 +139,16 @@ tbody tr:last-child td { border-bottom: 0; }
 .check-field { display: flex; gap: 9px; align-items: center; margin: 14px 0; color: #414760; font-size: 13px; }
 .check-field input { accent-color: var(--primary); }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
+.title-card-upload { position: relative; width: 100%; aspect-ratio: 4 / 1; min-height: 92px; overflow: hidden; display: grid; place-items: center; border: 1px dashed #adb3c9; border-radius: 12px; background: #fafbfe; text-align: center; }
+.title-card-upload.has-preview { border-style: solid; }
+.title-card-upload img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.title-card-upload-empty { display: grid; gap: 4px; color: #555d78; font-size: 12px; }
+.title-card-upload-empty strong { color: #30364f; font-size: 13px; }
+.title-card-upload-hint { margin: 7px 0 0; color: var(--muted); font-size: 11px; line-height: 1.45; }
+.title-card-upload-actions { position: absolute; z-index: 2; right: 8px; bottom: 8px; display: flex; gap: 6px; }
+.title-card-upload-actions label, .title-card-upload-actions button { min-height: 30px; display: inline-grid; place-items: center; padding: 0 10px; border: 1px solid var(--border); border-radius: 7px; background: #fff; color: #414760; font-size: 11px; font-weight: 600; cursor: pointer; }
+.title-card-upload-actions button { color: var(--red); }
+.title-card-error { min-height: 16px; margin: 6px 0 0; color: var(--red); font-size: 11px; }
 .login-shell { width: min(100% - 32px, 440px); margin: 7vh auto; }
 .login-brand { text-align: center; margin-bottom: 24px; }
 .login-brand .brand { display: block; font-size: 26px; }
@@ -144,6 +158,10 @@ tbody tr:last-child td { border-bottom: 0; }
 .login-card .button { width: 100%; margin-top: 8px; }
 .login-footer { margin-top: 18px; color: var(--muted); text-align: center; font-size: 11px; }
 .hidden { display: none !important; }
+.signup-link { display: block; margin-top: 14px; color: var(--primary); text-align: center; font-size: 13px; font-weight: 600; }
+.title-card-choose { margin-top: 7px; }
+.class-filter { min-width: 180px; margin: 0; }
+.clubs-heading { margin-top: 24px; }
 
 @media (max-width: 640px) {
   .topbar { height: 64px; padding: 0 18px; }
